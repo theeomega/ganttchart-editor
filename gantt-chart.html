@@ -1,0 +1,791 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Gantt Chart Editor</title>
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=DM+Mono:wght@500&display=swap" rel="stylesheet">
+<style>
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+:root{
+  --lw:220px; --cw:68px; --rh:40px; --bh:22px; --bp:0px;
+  --bg:#f0f2fa; --card:#fff; --border:#e2e5f0;
+  --hdr:#cdc7f2; --hdr-txt:#3b3560;
+  --radius:18px;
+}
+body{font-family:'DM Sans',sans-serif;background:var(--bg);min-height:100vh;padding:28px 20px;color:#1a1a2e}
+.card{background:var(--card);border-radius:var(--radius);padding:24px 24px 32px;box-shadow:0 6px 40px rgba(100,90,200,.12);max-width:1600px;margin:0 auto}
+
+/* ── Toolbar ── */
+.toolbar{display:flex;align-items:center;gap:10px;margin-bottom:22px;flex-wrap:wrap}
+h1{font-size:1.75rem;font-weight:700;letter-spacing:-.5px;margin-right:auto}
+.btn{display:inline-flex;align-items:center;gap:5px;padding:7px 14px;border-radius:9px;border:none;cursor:pointer;font-family:inherit;font-size:.8rem;font-weight:600;transition:all .15s;white-space:nowrap}
+.btn:hover{transform:translateY(-1px);filter:brightness(1.06)}
+.btn:active{transform:none}
+.btn-primary{background:#9b8fe8;color:#fff}
+.btn-ghost{background:#f0f0f8;color:#555}
+.btn-danger{background:#fef0f0;color:#d94f4f}
+
+/* ── Scroll wrap ── */
+.gantt-scroll{overflow-x:auto;border-radius:12px;border:1.5px solid var(--border)}
+.gantt-wrap{min-width:max-content;user-select:none}
+
+/* ── Header ── */
+.gantt-header{display:flex;position:sticky;top:0;z-index:30;background:var(--hdr);width:max-content;min-width:100%}
+.gh-label{width:var(--lw);min-width:var(--lw);padding:0 14px;font-size:.78rem;font-weight:700;color:var(--hdr-txt);display:flex;align-items:center;height:46px;border-radius:10px 0 0 0;border-right:1px solid rgba(255,255,255,.3);position:relative}
+.gh-months{display:flex}
+.gh-month{width:var(--cw);min-width:var(--cw);height:46px;display:flex;align-items:center;justify-content:center;font-size:.77rem;font-weight:700;color:var(--hdr-txt);border-left:1px solid rgba(255,255,255,.3);position:relative}
+.gh-month:last-child{border-radius:0 10px 0 0;border-right:1px solid rgba(255,255,255,.3)}
+.lw-resizer{position:absolute;right:0;top:0;bottom:0;width:5px;cursor:col-resize;background:transparent;z-index:10;transform:translateX(50%)}
+.lw-resizer:hover{background:rgba(0,0,0,0.1)}
+.col-resizer{position:absolute;right:0;top:0;bottom:0;width:5px;cursor:col-resize;background:transparent;z-index:10;transform:translateX(50%)}
+.col-resizer:hover{background:rgba(0,0,0,0.1)}
+
+/* ── Section header ── */
+.sec-hdr{display:flex;align-items:center;padding:7px 10px 7px 12px;gap:8px;border-top:1.5px solid var(--border);min-height:36px;position:relative;width:max-content;min-width:100%}
+.sec-color-btn{width:13px;height:13px;border-radius:50%;border:none;cursor:pointer;flex-shrink:0;box-shadow:0 0 0 2px rgba(0,0,0,.08);transition:transform .15s}
+.sec-color-btn:hover{transform:scale(1.2)}
+.sec-name-inp{flex:1;border:none;outline:none;font-family:inherit;font-size:.82rem;font-weight:700;background:transparent;cursor:text;min-width:80px}
+.sec-name-inp:focus{background:#fff;border-radius:5px;padding:2px 6px;box-shadow:0 0 0 2px rgba(155,143,232,.3)}
+.sec-actions{display:flex;gap:3px;opacity:0;transition:opacity .15s;flex-shrink:0}
+.sec-hdr:hover .sec-actions{opacity:1}
+.color-input-hidden{position:absolute;opacity:0;width:1px;height:1px;pointer-events:none;left:12px;top:50%}
+
+/* ── Task row ── */
+.task-row{display:flex;align-items:stretch;border-top:1px solid #eaecf4;min-height:var(--rh);width:max-content;min-width:100%}
+.task-lbl{width:var(--lw);min-width:var(--lw);padding:0 8px 0 22px;display:flex;align-items:center;flex-shrink:0}
+.task-name-inp{width:100%;border:none;outline:none;font-family:inherit;font-size:.75rem;color:#444;background:transparent;cursor:text}
+.task-name-inp:focus{background:#f5f5ff;border-radius:4px;padding:2px 5px;color:#222}
+.task-timeline{position:relative;height:var(--rh);display:flex;overflow:hidden}
+.task-cell{height:var(--rh);border-left:1px solid #eaecf4;flex-shrink:0;cursor:crosshair}
+.task-cell:last-child{border-right:1px solid #eaecf4}
+.task-cells{display:flex;position:relative;z-index:1}
+.bar-layer{position:absolute;inset:0;pointer-events:none;z-index:2}
+
+/* ── Bar ── */
+.task-bar{position:absolute;top:50%;transform:translateY(-50%);height:var(--bh);border-radius:12px;pointer-events:all;display:flex;align-items:stretch;cursor:grab;transition:filter .12s, box-shadow .12s}
+.task-bar:hover{filter:brightness(1.1);box-shadow:0 3px 14px rgba(0,0,0,.2)}
+.task-bar.dragging{cursor:grabbing;filter:brightness(1.15);box-shadow:0 6px 24px rgba(0,0,0,.25);z-index:20}
+.bar-handle{width:9px;flex-shrink:0;cursor:ew-resize;display:flex;align-items:center;justify-content:center;opacity:0;transition:opacity .15s}
+.bar-handle::after{content:'⋮';font-size:9px;color:rgba(255,255,255,.7);letter-spacing:-1px}
+.task-bar:hover .bar-handle{opacity:1}
+.bar-body{flex:1;cursor:grab;display:flex;align-items:center;justify-content:center;overflow:hidden;padding:0 2px}
+.bar-body:active{cursor:grabbing}
+.bar-label{font-size:.62rem;font-weight:600;color:rgba(255,255,255,.92);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;pointer-events:none;max-width:100%}
+.bar-handle-l{border-radius:12px 0 0 12px}
+.bar-handle-r{border-radius:0 12px 12px 0}
+
+/* ── Row actions ── */
+.row-acts{display:flex;align-items:center;padding:0 6px;flex-shrink:0;opacity:0;transition:opacity .15s;gap:3px}
+.task-row:hover .row-acts{opacity:1}
+
+/* ── Icon buttons ── */
+.ibtn{width:26px;height:26px;border-radius:7px;border:none;background:transparent;cursor:pointer;display:flex;align-items:center;justify-content:center;font-size:.78rem;color:#999;transition:all .12s;font-family:inherit}
+.ibtn:hover{background:#f0f0f8;color:#444}
+.ibtn.red:hover{background:#fff0f0;color:#e55}
+
+/* ── Footer add-section ── */
+.gantt-footer{display:flex;padding:10px 12px;border-top:2px dashed #e4e6f0;background:#fafbff}
+
+/* ── Context popup ── */
+.ctx-popup{position:fixed;background:#fff;border:1.5px solid #e2e5f0;border-radius:12px;box-shadow:0 10px 40px rgba(0,0,0,.15);padding:12px;z-index:999;display:none;min-width:190px}
+.ctx-popup.open{display:block}
+.ctx-title{font-size:.75rem;font-weight:700;color:#888;text-transform:uppercase;letter-spacing:.5px;margin-bottom:10px}
+.ctx-row{display:flex;align-items:center;gap:8px;margin-bottom:8px}
+.ctx-row label{font-size:.78rem;color:#555;flex:1}
+.ctx-popup input[type=color]{width:36px;height:28px;border:1.5px solid #e2e5f0;border-radius:6px;cursor:pointer;padding:2px}
+.ctx-sep{height:1px;background:#eee;margin:8px 0}
+
+/* ── Tooltip ── */
+.bar-tip{position:fixed;background:#1a1a2e;color:#fff;font-size:.7rem;font-weight:600;padding:4px 9px;border-radius:7px;pointer-events:none;z-index:998;display:none;white-space:nowrap}
+.bar-tip.show{display:block}
+
+/* ── Row alternating ── */
+.task-row:nth-child(even){background:rgba(240,242,255,.5)}
+
+/* ── Adding task animation ── */
+@keyframes slideIn{from{opacity:0;transform:translateY(-4px)}to{opacity:1;transform:none}}
+.task-row.new{animation:slideIn .2s ease}
+</style>
+</head>
+<body>
+<div class="card">
+  <div class="toolbar">
+    <h1>Gantt Chart</h1>
+    <button class="btn btn-ghost" id="btn-export-html">↓ Export HTML</button>
+    <button class="btn btn-ghost" id="btn-export-img">↓ Export Image</button>
+  </div>
+  <div class="gantt-scroll">
+    <div class="gantt-wrap" id="gantt"></div>
+  </div>
+</div>
+
+<!-- Context popup (right-click bar) -->
+<div class="ctx-popup" id="ctx-popup">
+  <div class="ctx-title">Bar Options</div>
+  <div class="ctx-row">
+    <label>Bar color</label>
+    <input type="color" id="ctx-color">
+  </div>
+  <div class="ctx-sep"></div>
+  <button class="btn btn-danger" style="width:100%;justify-content:center;font-size:.78rem" id="ctx-del-bar">🗑 Remove Bar</button>
+</div>
+
+<!-- Tooltip -->
+<div class="bar-tip" id="bar-tip"></div>
+
+<!-- html2canvas for image export -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+
+<script>
+/* ─────────── CONSTANTS ─────────── */
+const MONTHS = ['Feb','Mar','Apr','May','June','July','Aug','Sep','Oct','Nov','Dec','Jan','Feb','Mar','April','May','June'];
+const NM = 17;
+const CW = 68;   // cell width px
+const LW = 220;  // label width px
+const RH = 40;   // row height px
+const BP = 0;    // bar padding inside cells
+
+/* ─────────── STATE ─────────── */
+let colWidths = typeof window.SAVED_WIDTHS !== 'undefined' ? window.SAVED_WIDTHS : Array(NM).fill(CW);
+
+/* ─────────── UID ─────────── */
+let _uid = 200;
+const uid = () => 'id' + (_uid++);
+
+/* ─────────── DATA ─────────── */
+let sections = typeof window.SAVED_DATA !== 'undefined' ? window.SAVED_DATA : [
+  { id:uid(), name:'Planning', color:'#9b8fe8', tasks:[
+    { id:uid(), name:'Discussion and FYP selection', s:0, e:0 },
+    { id:uid(), name:'Discussion and FYP selection', s:1, e:1 },
+    { id:uid(), name:'Registration & Problem Identify', s:1, e:1 },
+  ]},
+  { id:uid(), name:'Research', color:'#3ecf8e', tasks:[
+    { id:uid(), name:'Research and documentation', s:1, e:2 },
+    { id:uid(), name:'Research on runtime environment reproduction', s:2, e:3 },
+  ]},
+  { id:uid(), name:'Design', color:'#f06aad', tasks:[
+    { id:uid(), name:'System architecture and workflow design', s:3, e:4 },
+  ]},
+  { id:uid(), name:'Development', color:'#f5c234', tasks:[
+    { id:uid(), name:'Sandbox & backend development', s:3, e:6 },
+    { id:uid(), name:'Frontend & UI development', s:5, e:7 },
+  ]},
+  { id:uid(), name:'Integration', color:'#29c6d0', tasks:[
+    { id:uid(), name:'Reversing tool integration', s:7, e:8 },
+    { id:uid(), name:'Debugger and scripting environment integration', s:8, e:9 },
+  ]},
+  { id:uid(), name:'Documentation', color:'#f09a3e', tasks:[
+    { id:uid(), name:'Report writing', s:9, e:10 },
+  ]},
+  { id:uid(), name:'Testing', color:'#5cb8f5', tasks:[
+    { id:uid(), name:'Modifications and refinement', s:12, e:12 },
+    { id:uid(), name:'Testing and validation', s:13, e:14 },
+  ]},
+  { id:uid(), name:'Finalization', color:'#e87ab8', tasks:[
+    { id:uid(), name:'Finalization', s:15, e:15 },
+  ]},
+  { id:uid(), name:'Evaluation', color:'#a8e87a', tasks:[
+    { id:uid(), name:'Final FYP-3 defense', s:16, e:16 },
+  ]},
+];
+
+/* ─────────── HELPERS ─────────── */
+function findTask(taskId) {
+  for (const sec of sections) {
+    const t = sec.tasks.find(t => t.id === taskId);
+    if (t) return { task: t, sec };
+  }
+  return null;
+}
+function findSec(secId) { return sections.find(s => s.id === secId); }
+function rgba(hex, a) {
+  const n = parseInt(hex.replace('#',''), 16);
+  return `rgba(${n>>16&255},${n>>8&255},${n&255},${a})`;
+}
+function lighten(hex, a) { return rgba(hex, a); }
+function esc(s) { return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+function timeToX(x) {
+  let res = 0;
+  let full = Math.floor(x);
+  for(let i = 0; i < full && i < NM; i++) res += colWidths[i];
+  if (full < NM && full >= 0) res += (x - full) * colWidths[full];
+  return res;
+}
+function xToTime(px) {
+  if (px <= 0) return 0;
+  let cur = 0;
+  for(let i=0; i<NM; i++) {
+    let w = colWidths[i];
+    if (px <= cur + w) return i + (px - cur) / w;
+    cur += w;
+  }
+  return NM;
+}
+function barLeft(t) { return timeToX(t.s) + BP; }
+function barWidth(t) { return Math.max(5, timeToX(t.e + 1) - timeToX(t.s) - BP * 2); }
+function monthLabel(col) {
+  const m = MONTHS[col];
+  return m + (col === 11 ? ' (yr2)' : '');
+}
+
+/* ─────────── RENDER ─────────── */
+function render() {
+  const G = document.getElementById('gantt');
+  G.innerHTML = '';
+
+  // Header
+  const hdr = document.createElement('div');
+  hdr.className = 'gantt-header';
+  hdr.innerHTML = `<div class="gh-label">
+      Timeline
+      <div class="lw-resizer"></div>
+    </div>
+    <div class="gh-months">${MONTHS.map((m,i)=>`
+      <div class="gh-month" style="width:${colWidths[i]}px; min-width:${colWidths[i]}px;" data-col="${i}">
+        ${m}
+        <div class="col-resizer" data-col="${i}"></div>
+      </div>`).join('')}</div>`;
+  G.appendChild(hdr);
+
+  // Sections
+  sections.forEach(sec => {
+    // Section header
+    const sh = document.createElement('div');
+    sh.className = 'sec-hdr';
+    sh.style.background = lighten(sec.color, .07);
+    sh.dataset.secId = sec.id;
+    sh.innerHTML = `
+      <button class="sec-color-btn" style="background:${sec.color}" data-act="open-color" data-sec="${sec.id}" title="Change section color"></button>
+      <input type="color" class="color-input-hidden" id="ci-${sec.id}" value="${sec.color}" data-sec="${sec.id}">
+      <input class="sec-name-inp" type="text" value="${esc(sec.name)}" style="color:${sec.color}" data-act="sec-name" data-sec="${sec.id}">
+      <div class="sec-actions">
+        <button class="ibtn" data-act="add-task" data-sec="${sec.id}" title="Add task">＋ task</button>
+        <button class="ibtn red" data-act="del-sec" data-sec="${sec.id}" title="Delete section">✕</button>
+      </div>`;
+    G.appendChild(sh);
+
+    // Color picker listener
+    const ci = sh.querySelector(`#ci-${sec.id}`);
+    ci.addEventListener('input', e => {
+      sec.color = e.target.value;
+      // update section header live without full re-render
+      sh.style.background = lighten(sec.color, .07);
+      sh.querySelector('.sec-color-btn').style.background = sec.color;
+      sh.querySelector('.sec-name-inp').style.color = sec.color;
+      
+      // update row backgrounds
+      document.querySelectorAll(`.task-row[data-sec-id="${sec.id}"]`).forEach(row => {
+        row.style.background = lighten(sec.color, .04);
+      });
+
+      // re-render bars in this section
+      sec.tasks.forEach(t => {
+        const bar = document.querySelector(`[data-bar="${t.id}"]`);
+        if (bar) bar.style.background = sec.color;
+      });
+    });
+
+    // Tasks
+    sec.tasks.forEach(task => {
+      const row = document.createElement('div');
+      row.className = 'task-row';
+      row.dataset.taskId = task.id;
+      row.dataset.secId = sec.id;
+      row.style.background = lighten(sec.color, .04);
+
+      // Cells HTML
+      const cells = MONTHS.map((m,i)=>
+        `<div class="task-cell" style="width:${colWidths[i]}px; min-width:${colWidths[i]}px;" data-ci="${i}" data-task="${task.id}" data-sec="${sec.id}"></div>`
+      ).join('');
+
+      // Bar HTML
+      const bl = barLeft(task), bw = barWidth(task);
+      const barHtml = `
+        <div class="task-bar" data-bar="${task.id}" data-sec="${sec.id}"
+             style="left:${bl}px;width:${bw}px;background:${sec.color}">
+          <div class="bar-handle bar-handle-l" data-hl data-task="${task.id}"></div>
+          <div class="bar-body" data-mv data-task="${task.id}">
+          </div>
+          <div class="bar-handle bar-handle-r" data-hr data-task="${task.id}"></div>
+        </div>`;
+
+      row.innerHTML = `
+        <div class="task-lbl">
+          <input class="task-name-inp" type="text" value="${esc(task.name)}"
+                 data-act="task-name" data-task="${task.id}" title="Double-click to edit">
+        </div>
+        <div class="task-timeline" data-tl data-task="${task.id}" data-sec="${sec.id}">
+          <div class="task-cells">${cells}</div>
+          <div class="bar-layer">${barHtml}</div>
+        </div>
+        <div class="row-acts">
+          <button class="ibtn" data-act="clone-task" data-task="${task.id}" data-sec="${sec.id}" title="Duplicate task">⧉</button>
+          <button class="ibtn red" data-act="del-task" data-task="${task.id}" data-sec="${sec.id}" title="Delete task">✕</button>
+        </div>`;
+      G.appendChild(row);
+    });
+  });
+
+  // Footer
+  const footer = document.createElement('div');
+  footer.className = 'gantt-footer';
+  footer.innerHTML = `<button class="btn btn-ghost" data-act="add-section" style="font-size:.8rem">＋ Add Section</button>`;
+  G.appendChild(footer);
+
+  attachBarListeners();
+  attachCellListeners();
+  attachLwResizer();
+  attachColResizers();
+}
+
+/* ─────────── COL RESIZE ─────────── */
+function attachColResizers() {
+  document.querySelectorAll('.col-resizer').forEach(resizer => {
+    resizer.onmousedown = e => {
+      e.stopPropagation();
+      e.preventDefault();
+      const colIdx = parseInt(resizer.dataset.col);
+      const startX = e.clientX;
+      const startWidth = colWidths[colIdx];
+      
+      const onMove = ev => {
+        let newWidth = startWidth + (ev.clientX - startX);
+        if (newWidth < 30) newWidth = 30; // minimum width
+        colWidths.fill(newWidth);
+        render(); // Re-render to update widths
+      };
+      
+      const onUp = () => {
+        document.removeEventListener('mousemove', onMove);
+        document.removeEventListener('mouseup', onUp);
+      };
+      
+      document.addEventListener('mousemove', onMove);
+      document.addEventListener('mouseup', onUp);
+    };
+  });
+}
+
+/* ─────────── LW RESIZE ─────────── */
+function attachLwResizer() {
+  const resizer = document.querySelector('.lw-resizer');
+  if (!resizer) return;
+  resizer.onmousedown = e => {
+    e.stopPropagation();
+    e.preventDefault();
+    const startX = e.clientX;
+    const root = document.documentElement;
+    const startWidth = parseInt(getComputedStyle(root).getPropertyValue('--lw'));
+    
+    const onMove = ev => {
+      let newWidth = startWidth + (ev.clientX - startX);
+      if (newWidth < 100) newWidth = 100; // minimum width
+      root.style.setProperty('--lw', newWidth + 'px');
+    };
+    
+    const onUp = () => {
+      document.removeEventListener('mousemove', onMove);
+      document.removeEventListener('mouseup', onUp);
+    };
+    
+    document.addEventListener('mousemove', onMove);
+    document.addEventListener('mouseup', onUp);
+  };
+}
+
+/* ─────────── BAR DRAG ─────────── */
+let drag = null;
+
+function attachBarListeners() {
+  document.querySelectorAll('[data-hl]').forEach(el => {
+    el.onmousedown = e => startDrag(e, 'left', el.dataset.task);
+  });
+  document.querySelectorAll('[data-hr]').forEach(el => {
+    el.onmousedown = e => startDrag(e, 'right', el.dataset.task);
+  });
+  document.querySelectorAll('[data-mv]').forEach(el => {
+    el.onmousedown = e => startDrag(e, 'move', el.dataset.task);
+  });
+  // Right-click bars
+  document.querySelectorAll('[data-bar]').forEach(bar => {
+    bar.oncontextmenu = e => {
+      e.preventDefault();
+      openCtxPopup(bar.dataset.bar, bar.dataset.sec, e.clientX, e.clientY);
+    };
+  });
+  // Tooltip
+  const tip = document.getElementById('bar-tip');
+  document.querySelectorAll('[data-bar]').forEach(bar => {
+    bar.addEventListener('mouseenter', () => {
+      const found = findTask(bar.dataset.bar);
+      if (!found) return;
+      const { task } = found;
+      const sIdx = Math.floor(task.s);
+      const eIdx = Math.floor(task.e);
+      tip.textContent = `${MONTHS[sIdx]} → ${MONTHS[eIdx]}`;
+      tip.classList.add('show');
+    });
+    bar.addEventListener('mouseleave', () => tip.classList.remove('show'));
+    bar.addEventListener('mousemove', e => {
+      tip.style.left = (e.clientX + 12) + 'px';
+      tip.style.top  = (e.clientY - 28) + 'px';
+    });
+  });
+}
+
+function startDrag(e, type, taskId) {
+  e.preventDefault();
+  e.stopPropagation();
+  const found = findTask(taskId);
+  if (!found) return;
+  drag = { type, taskId, secId: found.sec.id, os: found.task.s, oe: found.task.e, sx: e.clientX };
+  document.querySelector(`[data-bar="${taskId}"]`)?.classList.add('dragging');
+}
+
+function getSnapTime(originalTime, excludeTaskId) {
+  let best = null;
+  let minDiffPx = 8; // 8 pixels threshold for snapping
+  const targetX = timeToX(originalTime);
+
+  // Snap to full month boundaries (integer times)
+  for (let i = 0; i <= NM; i++) {
+    const mx = timeToX(i);
+    if (Math.abs(mx - targetX) < minDiffPx) {
+      minDiffPx = Math.abs(mx - targetX);
+      best = i;
+    }
+  }
+
+  // Snap to other tasks
+  sections.forEach(sec => {
+    sec.tasks.forEach(task => {
+      if (task.id === excludeTaskId) return;
+      const st = task.s;
+      const et = task.e + 1; // visual end
+      const sx = timeToX(st);
+      if (Math.abs(sx - targetX) < minDiffPx) {
+        minDiffPx = Math.abs(sx - targetX);
+        best = st;
+      }
+      const ex = timeToX(et);
+      if (Math.abs(ex - targetX) < minDiffPx) {
+        minDiffPx = Math.abs(ex - targetX);
+        best = et;
+      }
+    });
+  });
+  return best === null ? originalTime : best;
+}
+
+document.addEventListener('mousemove', e => {
+  if (!drag) return;
+  const dx = e.clientX - drag.sx;
+  const found = findTask(drag.taskId);
+  if (!found) return;
+  const t = found.task;
+  
+  if (drag.type === 'move') {
+    const dur = drag.oe - drag.os;
+    let newStartPx = timeToX(drag.os) + dx;
+    let rawNewS = xToTime(newStartPx);
+    
+    // Snapping logic for start or end of the bar
+    const visualDur = dur + 1; // logical duration visually is (t.e + 1) - t.s
+    let snapS = getSnapTime(rawNewS, drag.taskId);
+    let snapE_raw = getSnapTime(rawNewS + visualDur, drag.taskId);
+    let snapE = snapE_raw - visualDur;
+    
+    let diffS = snapS !== rawNewS ? Math.abs(timeToX(snapS) - timeToX(rawNewS)) : Infinity;
+    let diffE = snapE_raw !== (rawNewS + visualDur) ? Math.abs(timeToX(snapE_raw) - timeToX(rawNewS + visualDur)) : Infinity;
+    
+    let newS = rawNewS;
+    if (diffS < 8 && diffS <= diffE) {
+      newS = snapS;
+    } else if (diffE < 8) {
+      newS = snapE;
+    }
+    
+    // ensure within bounds
+    newS = Math.max(0, Math.min(NM - visualDur, newS));
+    t.s = newS; 
+    t.e = newS + dur;
+  } else if (drag.type === 'left') {
+    let newStartPx = timeToX(drag.os) + dx;
+    let newS = getSnapTime(xToTime(newStartPx), drag.taskId);
+    // Allow start to go up to end time - 0.1
+    t.s = Math.max(0, Math.min(drag.oe + 1 - 0.1, newS));
+  } else {
+    // dragging right handle
+    let newEndPx = timeToX(drag.oe + 1) + dx;
+    let newEPlus1 = getSnapTime(xToTime(newEndPx), drag.taskId);
+    // Allow end time to go down to start time + 0.1
+    t.e = Math.min(NM - 1, Math.max(drag.os - 1 + 0.1, newEPlus1 - 1));
+  }
+  
+  // Update bar style live
+  const bar = document.querySelector(`[data-bar="${drag.taskId}"]`);
+  if (bar) { bar.style.left = barLeft(t)+'px'; bar.style.width = barWidth(t)+'px'; }
+  // Update tooltip
+  const tip = document.getElementById('bar-tip');
+  if (tip.classList.contains('show')) {
+    const sIdx = Math.floor(t.s);
+    const eIdx = Math.floor(t.e);
+    tip.textContent = `${MONTHS[sIdx]} → ${MONTHS[eIdx]}`;
+    tip.style.left = (e.clientX + 12) + 'px';
+    tip.style.top  = (e.clientY - 28) + 'px';
+  }
+});
+
+document.addEventListener('mouseup', () => {
+  if (drag) {
+    document.querySelectorAll('.task-bar.dragging').forEach(b => b.classList.remove('dragging'));
+    drag = null;
+  }
+});
+
+/* ─────────── CELL CLICK → create/reposition bar ─────────── */
+function attachCellListeners() {
+  document.querySelectorAll('.task-cell').forEach(cell => {
+    cell.addEventListener('mousedown', e => {
+      if (e.button !== 0) return;
+      const taskId = cell.dataset.task;
+      const found = findTask(taskId);
+      if (!found) return;
+      const idx = parseInt(cell.dataset.ci);
+      // Start a drag-to-create from this cell
+      found.task.s = idx;
+      found.task.e = idx;
+      const bar = document.querySelector(`[data-bar="${taskId}"]`);
+      if (bar) { bar.style.left = barLeft(found.task)+'px'; bar.style.width = barWidth(found.task)+'px'; }
+      drag = { type:'right', taskId, secId: found.sec.id, os: idx, oe: idx, sx: e.clientX };
+      bar?.classList.add('dragging');
+      e.preventDefault(); e.stopPropagation();
+    });
+  });
+}
+
+/* ─────────── CONTEXT POPUP ─────────── */
+let ctxTarget = null;
+function openCtxPopup(taskId, secId, x, y) {
+  ctxTarget = { taskId, secId };
+  const popup = document.getElementById('ctx-popup');
+  const found = findTask(taskId);
+  if (!found) return;
+  document.getElementById('ctx-color').value = found.task.color || found.sec.color;
+  // Position popup
+  popup.style.left = Math.min(x, window.innerWidth - 210) + 'px';
+  popup.style.top  = Math.min(y, window.innerHeight - 140) + 'px';
+  popup.classList.add('open');
+}
+
+document.getElementById('ctx-color').addEventListener('input', e => {
+  if (!ctxTarget) return;
+  const found = findTask(ctxTarget.taskId);
+  if (!found) return;
+  found.task.color = e.target.value;
+  const bar = document.querySelector(`[data-bar="${ctxTarget.taskId}"]`);
+  if (bar) bar.style.background = e.target.value;
+});
+
+document.getElementById('ctx-del-bar').addEventListener('click', () => {
+  if (!ctxTarget) return;
+  const sec = findSec(ctxTarget.secId);
+  if (sec) sec.tasks = sec.tasks.filter(t => t.id !== ctxTarget.taskId);
+  closeCtx();
+  render();
+});
+
+function closeCtx() {
+  document.getElementById('ctx-popup').classList.remove('open');
+  ctxTarget = null;
+}
+
+/* ─────────── DELEGATE CLICKS ─────────── */
+document.addEventListener('click', e => {
+  // Close context popup
+  if (!e.target.closest('#ctx-popup') && !e.target.closest('[data-bar]')) closeCtx();
+
+  const act = e.target.dataset.act || e.target.closest('[data-act]')?.dataset.act;
+  const el  = e.target.dataset.act ? e.target : e.target.closest('[data-act]');
+  if (!act || !el) return;
+
+  if (act === 'open-color') {
+    document.getElementById('ci-' + el.dataset.sec)?.click();
+    return;
+  }
+  if (act === 'sec-name') return; // handled by input events below
+  if (act === 'add-section' || e.target.id === 'btn-add-section') { addSection(); return; }
+  if (act === 'add-task')   { addTask(el.dataset.sec); return; }
+  if (act === 'del-sec')    { delSec(el.dataset.sec); return; }
+  if (act === 'del-task')   { delTask(el.dataset.sec, el.dataset.task); return; }
+  if (act === 'clone-task') { cloneTask(el.dataset.sec, el.dataset.task); return; }
+});
+
+/* Section name edit */
+document.addEventListener('input', e => {
+  const t = e.target;
+  if (t.dataset.act === 'sec-name') {
+    const sec = findSec(t.dataset.sec);
+    if (sec) sec.name = t.value;
+  }
+  if (t.dataset.act === 'task-name') {
+    const found = findTask(t.dataset.task);
+    if (found) {
+      found.task.name = t.value;
+      const bl = document.querySelector(`[data-bar="${found.task.id}"] .bar-label`);
+      if (bl) bl.textContent = t.value;
+    }
+  }
+});
+
+/* Export HTML */
+document.getElementById('btn-export-html').addEventListener('click', () => {
+  // Inject current dynamic UI settings into HTML structure so the exported file carries them over
+  let headStyle = document.createElement('style');
+  headStyle.innerHTML = `:root { --lw: ${getComputedStyle(document.documentElement).getPropertyValue('--lw')} }`;
+  document.head.appendChild(headStyle);
+
+  // Update script data payload so state survives refresh
+  let scriptData = document.getElementById('save-data-script');
+  if (!scriptData) {
+    scriptData = document.createElement('script');
+    scriptData.id = 'save-data-script';
+    document.head.insertBefore(scriptData, document.head.firstChild);
+  }
+  scriptData.innerHTML = `
+    window.SAVED_DATA = ${JSON.stringify(sections)};
+    window.SAVED_WIDTHS = ${JSON.stringify(colWidths)};
+  `;
+
+  // Make sure input field value attributes represent their current DOM value just in case
+  document.querySelectorAll('input').forEach(inp => {
+    if (inp.type === 'text') inp.setAttribute('value', inp.value);
+    if (inp.type === 'color') inp.setAttribute('value', inp.value);
+  });
+
+  const html = '<!DOCTYPE html>\n' + document.documentElement.outerHTML;
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([html], {type:'text/html'}));
+  a.download = 'gantt-chart.html';
+  a.click();
+
+  // Cleanup injected artifacts from DOM
+  headStyle.remove();
+});
+
+/* Export Image */
+document.getElementById('btn-export-img').addEventListener('click', () => {
+  const ganttInner = document.getElementById('gantt');
+  
+  // hide interactive elements for a cleaner export
+  const actions = document.querySelectorAll('.sec-actions, .row-acts, .gantt-footer, .col-resizer, .lw-resizer');
+  actions.forEach(el => el.style.display = 'none');
+  
+  // Workaround for html2canvas vertical cropping of <input> tags:
+  // Temporarily swap inputs with divs before capturing
+  const inputs = document.querySelectorAll('input.sec-name-inp, input.task-name-inp');
+  const tempNodes = [];
+  inputs.forEach(inp => {
+    const div = document.createElement('div');
+    div.className = inp.className;
+    // Copy inline styles (like section color)
+    div.style.cssText = inp.style.cssText;
+    // Ensure padding to prevent bottom text clipping
+    div.style.paddingBottom = '4px';
+    div.style.whiteSpace = 'nowrap';
+    div.style.overflow = 'hidden';
+    div.style.textOverflow = 'ellipsis';
+    div.textContent = inp.value;
+    
+    inp.style.display = 'none';
+    inp.parentNode.insertBefore(div, inp);
+    tempNodes.push({ inp, div });
+  });
+
+  html2canvas(ganttInner, {
+    backgroundColor: '#ffffff',
+    scale: 2 // High-res capture
+  }).then(canvas => {
+    // restore interactive elements
+    actions.forEach(el => el.style.display = '');
+    
+    // restore inputs
+    tempNodes.forEach(item => {
+      item.div.remove();
+      item.inp.style.display = '';
+    });
+
+    const a = document.createElement('a');
+    a.href = canvas.toDataURL('image/png');
+    a.download = 'gantt-chart.png';
+    a.click();
+  });
+});
+
+/* ─────────── ACTIONS ─────────── */
+const PALETTE = ['#e87a7a','#7ab8e8','#7ae8b0','#e8c47a','#b37ae8','#e87ab8','#7ae8e8','#a8e87a','#f06aad','#3ecf8e','#f5c234','#9b8fe8','#29c6d0','#f09a3e','#5cb8f5'];
+
+function getUniqueColor() {
+  const used = new Set(sections.map(s => s.color.toLowerCase()));
+  for (const c of PALETTE) {
+    if (!used.has(c)) return c;
+  }
+  const randomHex = () => '#' + Math.floor(Math.random()*16777215).toString(16).padStart(6, '0');
+  let newColor = randomHex();
+  while(used.has(newColor)) newColor = randomHex();
+  return newColor;
+}
+
+function addSection() {
+  const color = getUniqueColor();
+  sections.push({ id:uid(), name:'New Section', color, tasks:[
+    { id:uid(), name:'New Task', s:0, e:2 }
+  ]});
+  render();
+  // Focus new section name
+  const inputs = document.querySelectorAll('.sec-name-inp');
+  inputs[inputs.length - 1]?.focus();
+}
+
+function addTask(secId) {
+  const sec = findSec(secId);
+  if (!sec) return;
+  const newTask = { id:uid(), name:'New Task', s:0, e:2 };
+  sec.tasks.push(newTask);
+  render();
+  // Focus new task name
+  setTimeout(() => {
+    const input = document.querySelector(`[data-task="${newTask.id}"].task-name-inp`);
+    input?.focus(); input?.select();
+  }, 50);
+}
+
+function delSec(secId) {
+  if (!confirm('Delete this section and all its tasks?')) return;
+  sections = sections.filter(s => s.id !== secId);
+  render();
+}
+
+function delTask(secId, taskId) {
+  const sec = findSec(secId);
+  if (sec) sec.tasks = sec.tasks.filter(t => t.id !== taskId);
+  render();
+}
+
+function cloneTask(secId, taskId) {
+  const sec = findSec(secId);
+  if (!sec) return;
+  const orig = sec.tasks.find(t => t.id === taskId);
+  if (!orig) return;
+  const clone = { ...orig, id: uid(), name: orig.name + ' (copy)' };
+  const idx = sec.tasks.indexOf(orig);
+  sec.tasks.splice(idx + 1, 0, clone);
+  render();
+}
+
+/* ─────────── INIT ─────────── */
+render();
+</script>
+</body>
+</html>
